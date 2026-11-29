@@ -2,7 +2,8 @@
   "heroes": [
     {
       "image": "tools/macos/launcher/hero.jpg",
-      "logo": { "x": 310, "y": 210 }
+      "logo": { "x": 310, "y": 210 },
+      "slogan": { "x": 310, "y": 275 }
     }
   ],
   "logo": { "image": "tools/macos/launcher/logo.png", "width": 460 },

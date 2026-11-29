@@ -17,25 +17,27 @@
 // (missing Launcher / crash).
 //
 // Content comes from tools/macos/launcher/launcher.json; benilla-config/launcher.json
-// replaces any of its top-level keys. The promo shows only when it has a title or text.
-// Each opening picks one of "heroes" (a snapshot takes the first): its image is the
-// background art (filled, right edge kept), and its "logo" and "slogan" say where
-// the centers of those go, in window points from the top left. Without heroes the
-// window draws the icon's sword and ring on a night field.
+// replaces any of its top-level keys. Every field is required — the launcher does
+// not fall back to hard-coded values: a missing field fails decoding and exits, so
+// launcher.json (or the benilla-config override) must carry the whole layout.
+// The promo shows only when it has a title or text. Each opening picks one of
+// "heroes" (a snapshot takes the first): its image is the background art (filled,
+// right edge kept), and its "logo" and "slogan" say where the centers of those go,
+// in window points from the top left.
 import AppKit
 
-struct Link: Codable { var title: String?; var url: String? }
-struct Promo: Codable { var title: String?; var text: String?; var url: String?; var image: String? }
-struct Place: Codable { var x: CGFloat?; var y: CGFloat? }
-struct Hero: Codable { var image: String?; var logo: Place?; var slogan: Place? }
-struct LogoStyle: Codable { var image: String?; var width: CGFloat? }
-struct SloganStyle: Codable { var text: String?; var size: CGFloat?; var rule: CGFloat? }
+struct Link: Codable { var title: String; var url: String }
+struct Promo: Codable { var title: String; var text: String; var url: String; var image: String }
+struct Place: Codable { var x: CGFloat; var y: CGFloat }
+struct Hero: Codable { var image: String; var logo: Place; var slogan: Place }
+struct LogoStyle: Codable { var image: String; var width: CGFloat }
+struct SloganStyle: Codable { var text: String; var size: CGFloat; var rule: CGFloat }
 struct Config: Codable {
-    var heroes: [Hero]?
-    var logo: LogoStyle?
-    var slogan: SloganStyle?
-    var links: [Link]?
-    var promo: Promo?
+    var heroes: [Hero]
+    var logo: LogoStyle
+    var slogan: SloganStyle
+    var links: [Link]
+    var promo: Promo
 }
 
 func srgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> NSColor {
@@ -94,12 +96,16 @@ func loadConfig() -> Config {
     for path in ["\(root)/benilla-config/launcher.json"] + extraConfigs {
         merged.merge(jsonObject(path)) { _, new in new }
     }
-    guard let data = try? JSONSerialization.data(withJSONObject: merged),
-          let config = try? JSONDecoder().decode(Config.self, from: data) else {
-        fputs("launcher: the config does not decode, using defaults\n", stderr)
-        return Config()
+    guard let data = try? JSONSerialization.data(withJSONObject: merged) else {
+        fputs("launcher: cannot serialize merged config\n", stderr)
+        exit(1)
     }
-    return config
+    do {
+        return try JSONDecoder().decode(Config.self, from: data)
+    } catch {
+        fputs("launcher: config is missing a field (\(error)); launcher.json must carry every value\n", stderr)
+        exit(1)
+    }
 }
 
 func nonEmpty(_ s: String?) -> String? {
@@ -671,11 +677,10 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.delegate = self
         window.contentView = content
 
-        let heroes = config.heroes ?? []
-        let hero = heroes.isEmpty ? Hero()
-            : heroes[heroIndex.map { min(max($0, 0), heroes.count - 1) } ?? Int.random(in: heroes.indices)]
+        let heroes = config.heroes
+        let hero = heroes[heroIndex.map { min(max($0, 0), heroes.count - 1) } ?? Int.random(in: heroes.indices)]
         let backdrop = Backdrop(frame: content.bounds)
-        if let path = nonEmpty(hero.image) { backdrop.hero = NSImage(contentsOfFile: resolve(path)) }
+        if let image = NSImage(contentsOfFile: resolve(hero.image)) { backdrop.hero = image }
         content.addSubview(backdrop)
 
         buildLogo(hero)
@@ -685,42 +690,38 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func resolve(_ path: String) -> String { path.hasPrefix("/") ? path : "\(root)/\(path)" }
 
-    // The logo image and the slogan, centered where the hero puts them; a slogan
-    // with no place of its own sits under the logo.
+    // The logo image and the slogan, centered where the hero places them in
+    // launcher.json; every coordinate is a configured value, no layout defaults.
     func buildLogo(_ hero: Hero) {
-        var logoBottom = CGFloat(140)
-        let logoX = hero.logo?.x ?? 300, logoY = hero.logo?.y ?? 130
-        if let path = nonEmpty(config.logo?.image), let image = NSImage(contentsOfFile: resolve(path)),
+        if let image = NSImage(contentsOfFile: resolve(config.logo.image)),
            let rep = image.representations.first, rep.pixelsWide > 0 {
-            let width = config.logo?.width ?? 460
+            let width = config.logo.width
             let height = width * CGFloat(rep.pixelsHigh) / CGFloat(rep.pixelsWide)
-            let view = NSImageView(frame: NSRect(x: logoX - width / 2, y: logoY - height / 2,
+            let view = NSImageView(frame: NSRect(x: hero.logo.x - width / 2, y: hero.logo.y - height / 2,
                                                  width: width, height: height))
             view.image = image
             view.imageScaling = .scaleAxesIndependently
             content.addSubview(view)
-            // The image keeps room for its shadow under the pommel; tuck the slogan into it.
-            logoBottom = view.frame.maxY - height * 0.06
         }
-        guard let text = nonEmpty(config.slogan?.text) else { return }
-        let slogan = Slogan(text, size: config.slogan?.size ?? 13, rule: config.slogan?.rule ?? 120)
+        guard let text = nonEmpty(config.slogan.text) else { return }
+        let slogan = Slogan(text, size: config.slogan.size, rule: config.slogan.rule)
         let size = slogan.frame.size
-        let x = hero.slogan?.x ?? logoX, y = hero.slogan?.y ?? logoBottom + size.height / 2
-        slogan.setFrameOrigin(NSPoint(x: (x - size.width / 2).rounded(), y: (y - size.height / 2).rounded()))
+        slogan.setFrameOrigin(NSPoint(x: (hero.slogan.x - size.width / 2).rounded(),
+                                      y: (hero.slogan.y - size.height / 2).rounded()))
         content.addSubview(slogan)
     }
 
     // The promo above the bar; with the logo and slogan, the only things drawn over the art.
     func buildPromo() {
         let promo = config.promo
-        let title = nonEmpty(promo?.title), text = nonEmpty(promo?.text)
+        let title = nonEmpty(promo.title), text = nonEmpty(promo.text)
         guard title != nil || text != nil else { return }
         let width: CGFloat = 400, pad: CGFloat = 14
         let card = Panel(frame: .zero)
         card.fill = srgb(0, 0, 0, 0.62)
         var x = pad
         var image: NSImage?
-        if let path = nonEmpty(promo?.image) {
+        if let path = nonEmpty(promo.image) {
             image = NSImage(contentsOfFile: resolve(path))
         }
         let imageSide: CGFloat = 56
@@ -746,7 +747,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let height = max(y, image != nil ? pad + imageSide : 0) + pad
         card.frame = NSRect(x: margin, y: windowSize.height - barHeight - 24 - height, width: width, height: height)
-        if let url = nonEmpty(promo?.url) {
+        if let url = nonEmpty(promo.url) {
             card.onClick = { openURL(url) }
             card.toolTip = url
         }
@@ -780,7 +781,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         content.addSubview(more)
         right = more.frame.minX - 18
 
-        for (i, link) in (config.links ?? []).enumerated().reversed() {
+        for (i, link) in config.links.enumerated().reversed() {
             guard let title = nonEmpty(link.title), let url = nonEmpty(link.url) else { continue }
             links.append(url)
             let button = linkButton(title, target: self, action: #selector(linkPressed(_:)))
