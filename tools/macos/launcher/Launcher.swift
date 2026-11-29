@@ -413,25 +413,6 @@ func writeLoginEnv(user: String, pass: String, character: String) throws {
     try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: loginEnvPath())
 }
 
-func probeAccountName() -> String {
-    guard let text = try? String(contentsOfFile: "\(root)/.probe-identity", encoding: .utf8) else {
-        return ""
-    }
-    for raw in text.split(whereSeparator: \.isNewline) {
-        if let value = raw.trimmingCharacters(in: .whitespaces).stripPrefix("WOW_USER=") {
-            return value.uppercased()
-        }
-    }
-    return ""
-}
-
-extension String {
-    func stripPrefix(_ prefix: String) -> String? {
-        guard hasPrefix(prefix) else { return nil }
-        return String(dropFirst(prefix.count))
-    }
-}
-
 enum LoginCheck: Equatable {
     case ok
     case wrongPassword
@@ -467,16 +448,9 @@ func checkLogin(user: String, pass: String) -> LoginCheck {
 }
 
 func playerAccountCount() -> Int? {
-    let probe = probeAccountName()
-    let sql: String
-    if probe.isEmpty {
-        sql = "SELECT COUNT(*) FROM account"
-    } else {
-        sql = "SELECT COUNT(*) FROM account WHERE username <> UPPER('\(probe)')"
-    }
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "\(root)/server/mariadb/bin/mariadb")
-    process.arguments = ["-h127.0.0.1", "-uroot", "--skip-ssl", "-N", "-B", "classic_realmd", "-e", sql]
+    process.arguments = ["-h127.0.0.1", "-uroot", "--skip-ssl", "-N", "-B", "classic_realmd", "-e", "SELECT COUNT(*) FROM account"]
     let out = Pipe()
     process.standardOutput = out
     process.standardError = FileHandle.nullDevice

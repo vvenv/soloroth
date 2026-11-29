@@ -80,10 +80,9 @@ login_ready() {
 }
 
 first_login() {
-    local maria="$root/server/mariadb/bin/mariadb" probe user pass n
-    probe="$(sed -n 's/^WOW_USER=//p' "$root/.probe-identity" 2>/dev/null || true)"
+    local maria="$root/server/mariadb/bin/mariadb" user pass n
     n="$("$maria" -h127.0.0.1 -uroot --skip-ssl -N -B classic_realmd \
-        -e "SELECT COUNT(*) FROM account WHERE username <> UPPER('$probe')")"
+        -e "SELECT COUNT(*) FROM account")"
     if [ "$n" = 0 ]; then
         pass="$(LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 12)"
         bash "$root/tools/macos/create-account.sh" PLAYER "$pass" gm >/dev/null
