@@ -98,7 +98,7 @@ tools/macos/make-app.sh                              # 生成 /Applications/Solo
 | 面 | README 图 | 要点 |
 |---|---|---|
 | HUD 单位框 | world / dungeon | 中部扁平血/蓝条 |
-| HUD 动作条 + 左右 4×3 侧栏 | world / dungeon / dungeon-hub | 底中 12 格 + MultiBarBottomLeft/Right；顶细 XP 绿线 |
+| HUD 动作条 + 左右 6×3 侧栏 | world / dungeon / dungeon-hub | 底中主 12 + 主上 12 + 左右各 18；顶细 XP 绿线 |
 | HUD 消息板 | world / dungeon | 左下约 320 宽（高与右下命令条同）；内边距 + 行高 15；悬停 ▲▼ / 滚轮翻页 |
 | HUD 小地图 + 命令条 | world / dungeon | 右上方形；区名 / 坐标；右下角双排图标（同侧栏尺寸） |
 | 副本面板 | dungeon-hub | 「列表/地图」、红名、黄等级、重置 |
