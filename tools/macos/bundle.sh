@@ -29,6 +29,9 @@ export_client_env() {
         export WOW_NO_LOGIN_UI=1
         # Rust native UI (FrameXML/Lua off). Set WOW_NATIVE_UI=0 to fall back.
         export WOW_NATIVE_UI="${WOW_NATIVE_UI:-1}"
+        # Product UI font: default to the bundled Noto Sans Mono CJK loose file; set
+        # SOLOROTH_UI_FONT= (empty) or any other loose name to pick another / keep Friz.
+        export SOLOROTH_UI_FONT="${SOLOROTH_UI_FONT:-NotoSansMonoCJKsc-Regular.otf}"
     fi
     export WOW_DATA="$root/Data"
     export WGPU_BACKEND="${WGPU_BACKEND:-metal}"
