@@ -54,8 +54,7 @@ Docs (Chinese unless noted):
   - Host / native_ui: `cargo check --profile play -p benilla-app` under that
     `CARGO_TARGET_DIR` (shares the iter `play/` cache). Default debug `client/target`
     is a cold rebuild and is usually the wrong choice here.
-- Product UI is Rust (`soloroth-ui`); changes need a client rebuild. `WOW_NATIVE_UI=0`
-  falls back to stock FrameXML. `play.sh` / `start-client.sh` run
+- Product UI is Rust (`soloroth-ui`); changes need a client rebuild. `play.sh` / `start-client.sh` run
   `install_product_ui` each launch (`patch-M` media + prune leftover `patch-S` / loose AddOns).
 - `tools/macos/start-server.sh` / `stop-server.sh`; `play.sh` = server + visual patches +
   legacy-UI prune + client.

@@ -80,7 +80,7 @@ tools/macos/make-app.sh                              # 生成 /Applications/Solo
 
 - `benilla-config/login.env` 是玩家自己的账号（不进 git）。账号密码只在启动器 sheet（或 `play.sh` 的 TTY/osascript）里输入。`bundle.sh` 在有该文件时导出 `WOW_NO_LOGIN_UI=1`：客户端不坐 `SET_GLUE_SCREEN("login")`，断线 / 返回登录改为退出进程。有账号密码时自动进角色选择；角色列表点「返回」、或服务器断开，都会退出客户端回到启动器。缺有效凭证时不启动客户端。
 
-产品界面是客户端 Rust 原生 UI（`client/crates/soloroth-ui`，`WOW_NATIVE_UI` 默认开）：进世界不加载 FrameXML/AddOns；选角由 native UI 绘制，stock GlueXML 画在客户端关掉。世界 / glue Lua 与 `patch-S` 已退役。`play.sh` / `start-client.sh` 每次跑 `install_product_ui`：先打 `Data/patch-M.MPQ`（血条 TGA + Atlas BLP），再 `prune-legacy-ui.sh` 清残留 loose AddOns；另打 `Data/patch-T.MPQ`（附魔卷轴 Spell.dbc）。`WOW_NATIVE_UI=0` 回退 stock FrameXML（无产品 Lua 皮）。
+产品界面是客户端 Rust 原生 UI（`client/crates/soloroth-ui`，`WOW_NATIVE_UI` 已移除）：进世界不加载 FrameXML/AddOns；选角由 native UI 绘制，stock GlueXML 画在客户端关掉。世界 / glue Lua 与 `patch-S` 已退役。`play.sh` / `start-client.sh` 每次跑 `install_product_ui`：先打 `Data/patch-M.MPQ`（血条 TGA + Atlas BLP），再 `prune-legacy-ui.sh` 清残留 loose AddOns；另打 `Data/patch-T.MPQ`（附魔卷轴 Spell.dbc）。
 
 附魔卷轴数据：改 `tools/enchant-scrolls/gen-enchant-scrolls.py` 后运行它写出迁移和 `map.json`，再 `build-classic.sh server`；客户端侧 `tools/enchant-scrolls` 的 `build-patch.py` / 启动时的 `rebuild_enchant_scrolls_patch` 会按 `map.json` 重打 Spell.dbc。
 
