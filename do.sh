@@ -414,10 +414,6 @@ cmd_ui() {
   log_success "patch-M 已就绪；残留已清理（产品 UI 在 client Rust；改界面用 ./do.sh build iter）"
 }
 
-cmd_addons() {
-  cmd_ui
-}
-
 cmd_visual() {
   case "${1:-}" in
     ""|fetch|hd|--hd)
