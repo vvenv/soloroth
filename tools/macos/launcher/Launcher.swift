@@ -23,21 +23,30 @@
 // The promo shows only when it has a title or text. Each opening picks one of
 // "heroes" (a snapshot takes the first): its image is the background art (filled,
 // right edge kept), and its "logo" and "slogan" say where the centers of those go,
-// in window points from the top left.
+// as fractions of the window size (0–1 from the top-left corner).
+//
+// Window size is 960×600 by default. Add "window": {"width": W, "height": H}
+// to benilla-config/launcher.json (or --config extra.json) to override it.
+// All layout — bar, margins, type sizes, logo, slogan, promo — scales with the
+// window so the composition looks the same at any size (e.g. 320×240).
 import AppKit
 
 struct Link: Codable { var title: String; var url: String }
 struct Promo: Codable { var title: String; var text: String; var url: String; var image: String }
+// Coordinates are fractions of the window size (0–1), measured from the top-left.
 struct Place: Codable { var x: CGFloat; var y: CGFloat }
 struct Hero: Codable { var image: String; var logo: Place; var slogan: Place }
 struct LogoStyle: Codable { var image: String; var width: CGFloat }
 struct SloganStyle: Codable { var text: String; var size: CGFloat; var rule: CGFloat }
+struct WindowSize: Codable { var width: CGFloat; var height: CGFloat }
 struct Config: Codable {
     var heroes: [Hero]
     var logo: LogoStyle
     var slogan: SloganStyle
     var links: [Link]
     var promo: Promo
+    // Optional; defaults to 960×600 when absent.
+    var window: WindowSize?
 }
 
 func srgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> NSColor {
@@ -53,9 +62,11 @@ let goldDeep = srgb(0.62, 0.44, 0.16)
 let cream = srgb(0.92, 0.88, 0.80)
 let muted = srgb(0.62, 0.62, 0.66)
 
-let windowSize = NSSize(width: 960, height: 600)
-let margin: CGFloat = 56
-let barHeight: CGFloat = 84
+// Default window size; overridden by Config.window.
+let defaultWindowSize = NSSize(width: 960, height: 600)
+// All layout constants are expressed relative to this reference width; they
+// scale linearly with the actual window width so the composition stays proportional.
+let referenceWidth: CGFloat = 960
 
 // MARK: - Arguments and config
 
@@ -145,7 +156,7 @@ final class Backdrop: NSView {
 
         let center = NSPoint(x: b.width * 0.70, y: b.height * 0.52)
         NSGradient(colorsAndLocations: (glowBlue, 0), (srgb(0.09, 0.13, 0.23), 0.5), (night, 1))!
-            .draw(fromCenter: center, radius: 0, toCenter: center, radius: 640, options: [])
+            .draw(fromCenter: center, radius: 0, toCenter: center, radius: max(b.width, b.height) * 0.9, options: [])
 
         // Stars from a fixed seed, so every launch and snapshot draws the same sky.
         var seed: UInt32 = 1873
@@ -164,7 +175,8 @@ final class Backdrop: NSView {
             cg.saveGState()
             cg.setAlpha(0.22)
             cg.translateBy(x: center.x, y: center.y)
-            cg.scaleBy(x: 0.62, y: 0.62)
+            let emblemScale = min(b.width, b.height) / referenceWidth * 0.62
+            cg.scaleBy(x: emblemScale, y: emblemScale)
             cg.translateBy(x: -512, y: -512)
             drawEmblem()
             cg.restoreGState()
@@ -238,7 +250,10 @@ final class Bar: NSView {
 // inset so its glow and shadow stay inside the frame.
 final class PlayButton: NSButton {
     static let glowInset: CGFloat = 8
-    static let lip: CGFloat = 3
+    static let lip: CGFloat = 1
+
+    // Font size is passed in so the bar builder can scale it with the window.
+    var fontSize: CGFloat = 17
 
     override func draw(_ dirty: NSRect) {
         let frame = bounds.insetBy(dx: Self.glowInset, dy: Self.glowInset)
@@ -292,7 +307,7 @@ final class PlayButton: NSButton {
         let style = NSMutableParagraphStyle()
         style.alignment = .center
         var attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 17, weight: .bold),
+            .font: NSFont.systemFont(ofSize: fontSize, weight: .bold),
             .foregroundColor: isEnabled ? srgb(0.20, 0.12, 0.03) : muted,
             .paragraphStyle: style,
         ]
@@ -653,19 +668,47 @@ enum ServerState {
 
 final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let config = loadConfig()
-    let window = NSWindow(contentRect: NSRect(origin: .zero, size: windowSize),
-                          styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
-                          backing: .buffered, defer: false)
-    let content = Flipped(frame: NSRect(origin: .zero, size: windowSize))
+    // Actual window size from config (defaults to 960×600).
+    let winSize: NSSize
+    // Layout scale factor relative to the 960-wide reference.
+    let scale: CGFloat
+    // Scaled layout constants derived from the reference design.
+    let margin: CGFloat
+    // barHeight is clamped to [48, 84] so the bar stays usable at small window
+    // sizes. barScale drives all bar-internal sizing (text, button, gaps) so
+    // they remain proportional to the actual bar height rather than the window.
+    let barHeight: CGFloat
+    let barScale: CGFloat
+
+    var window: NSWindow
+    var content: Flipped
     let status = NSTextField(labelWithString: "")
     let detail = NSTextField(labelWithString: "")
-    let play = PlayButton(title: "开始游戏", target: nil, action: nil)
+    let play = PlayButton(title: "开始", target: nil, action: nil)
     var state = ServerState.stopped
     var wantsPlay = false
     var clientRunning = false
     var links: [String] = []
     var settingsSheet: SettingsSheet?
     var playAfterAccountSave = false
+
+    override init() {
+        let ws = config.window.map { NSSize(width: $0.width, height: $0.height) } ?? defaultWindowSize
+        winSize = ws
+        scale = ws.width / referenceWidth
+        // margin scales freely with the window width.
+        margin = (56 * scale).rounded()
+        // barHeight is clamped: at least 48 pt so button + glow inset fit,
+        // at most 84 pt (the reference size) so wide windows keep the same bar.
+        let rawBarHeight = (84 * scale).rounded()
+        barHeight = min(max(rawBarHeight, 48), 84)
+        barScale = barHeight / 84
+        window = NSWindow(contentRect: NSRect(origin: .zero, size: winSize),
+                          styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
+                          backing: .buffered, defer: false)
+        content = Flipped(frame: NSRect(origin: .zero, size: winSize))
+        super.init()
+    }
 
     func build() {
         window.title = "Soloroth"
@@ -690,24 +733,31 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func resolve(_ path: String) -> String { path.hasPrefix("/") ? path : "\(root)/\(path)" }
 
-    // The logo image and the slogan, centered where the hero places them in
-    // launcher.json; every coordinate is a configured value, no layout defaults.
+    // The logo image and the slogan, centered where the hero places them.
+    // logo.x/y and slogan.x/y in launcher.json are fractions of the window
+    // size (0–1 from the top-left corner), so they stay proportional at any
+    // window size.
     func buildLogo(_ hero: Hero) {
         if let image = NSImage(contentsOfFile: resolve(config.logo.image)),
            let rep = image.representations.first, rep.pixelsWide > 0 {
-            let width = config.logo.width
+            let width = config.logo.width * scale
             let height = width * CGFloat(rep.pixelsHigh) / CGFloat(rep.pixelsWide)
-            let view = NSImageView(frame: NSRect(x: hero.logo.x - width / 2, y: hero.logo.y - height / 2,
+            let cx = hero.logo.x * winSize.width
+            let cy = hero.logo.y * winSize.height
+            let view = NSImageView(frame: NSRect(x: cx - width / 2, y: cy - height / 2,
                                                  width: width, height: height))
             view.image = image
             view.imageScaling = .scaleAxesIndependently
             content.addSubview(view)
         }
         guard let text = nonEmpty(config.slogan.text) else { return }
-        let slogan = Slogan(text, size: config.slogan.size, rule: config.slogan.rule)
+        let slogan = Slogan(text, size: (config.slogan.size * scale).rounded(),
+                           rule: (config.slogan.rule * scale).rounded())
         let size = slogan.frame.size
-        slogan.setFrameOrigin(NSPoint(x: (hero.slogan.x - size.width / 2).rounded(),
-                                      y: (hero.slogan.y - size.height / 2).rounded()))
+        let cx = hero.slogan.x * winSize.width
+        let cy = hero.slogan.y * winSize.height
+        slogan.setFrameOrigin(NSPoint(x: (cx - size.width / 2).rounded(),
+                                      y: (cy - size.height / 2).rounded()))
         content.addSubview(slogan)
     }
 
@@ -716,7 +766,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let promo = config.promo
         let title = nonEmpty(promo.title), text = nonEmpty(promo.text)
         guard title != nil || text != nil else { return }
-        let width: CGFloat = 400, pad: CGFloat = 14
+        let width = min(400 * scale, winSize.width - margin * 2).rounded()
+        let pad = (14 * scale).rounded()
         let card = Panel(frame: .zero)
         card.fill = srgb(0, 0, 0, 0.62)
         var x = pad
@@ -724,29 +775,31 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let path = nonEmpty(promo.image) {
             image = NSImage(contentsOfFile: resolve(path))
         }
-        let imageSide: CGFloat = 56
+        let imageSide = (56 * scale).rounded()
         if let image {
             let view = NSImageView(frame: NSRect(x: pad, y: pad, width: imageSide, height: imageSide))
             view.image = image
             view.imageScaling = .scaleProportionallyUpOrDown
             card.addSubview(view)
-            x += imageSide + 12
+            x += imageSide + (12 * scale).rounded()
         }
         var y = pad
         if let title {
-            let t = label(title, size: 14, color: gold, weight: .semibold, width: width - x - pad)
+            let t = label(title, size: (14 * scale).rounded(), color: gold, weight: .semibold,
+                          width: width - x - pad)
             t.setFrameOrigin(NSPoint(x: x, y: y))
             card.addSubview(t)
-            y = t.frame.maxY + 4
+            y = t.frame.maxY + (4 * scale).rounded()
         }
         if let text {
-            let t = label(text, size: 12, color: cream, width: width - x - pad)
+            let t = label(text, size: (12 * scale).rounded(), color: cream, width: width - x - pad)
             t.setFrameOrigin(NSPoint(x: x, y: y))
             card.addSubview(t)
             y = t.frame.maxY
         }
         let height = max(y, image != nil ? pad + imageSide : 0) + pad
-        card.frame = NSRect(x: margin, y: windowSize.height - barHeight - 24 - height, width: width, height: height)
+        card.frame = NSRect(x: margin, y: winSize.height - barHeight - (24 * scale).rounded() - height,
+                            width: width, height: height)
         if let url = nonEmpty(promo.url) {
             card.onClick = { openURL(url) }
             card.toolTip = url
@@ -755,31 +808,36 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func buildBar() {
-        let bar = Bar(frame: NSRect(x: 0, y: windowSize.height - barHeight, width: windowSize.width, height: barHeight))
+        let bar = Bar(frame: NSRect(x: 0, y: winSize.height - barHeight,
+                                   width: winSize.width, height: barHeight))
         content.addSubview(bar)
-        let mid = windowSize.height - barHeight / 2
+        let mid = winSize.height - barHeight / 2
 
         play.target = self
         play.action = #selector(playPressed)
         play.keyEquivalent = "\r"
         play.isBordered = false
         play.focusRingType = .none
+        play.fontSize = (17 * barScale).rounded()
         let inset = PlayButton.glowInset
-        play.frame = NSRect(x: windowSize.width - margin - 190 - inset, y: mid - 24 - inset,
-                            width: 190 + inset * 2, height: 48 + inset * 2)
+        let btnW = (120 * barScale).rounded()
+        let btnH = (48 * barScale).rounded()
+        play.frame = NSRect(x: winSize.width - margin - btnW - inset, y: mid - btnH / 2 - inset,
+                            width: btnW + inset * 2, height: btnH + inset * 2)
         content.addSubview(play)
 
         let more = linkButton("···", target: self, action: #selector(showMenu(_:)))
         more.attributedTitle = NSAttributedString(string: "···", attributes: [
-            .font: NSFont.systemFont(ofSize: 20, weight: .bold), .foregroundColor: cream,
+            .font: NSFont.systemFont(ofSize: (20 * barScale).rounded(), weight: .bold),
+            .foregroundColor: cream,
         ])
         more.sizeToFit()
         more.toolTip = "更多"
-        var right = play.frame.minX + inset - 22
+        var right = play.frame.minX + inset - (22 * barScale).rounded()
         more.frame = NSRect(x: right - more.frame.width, y: mid - more.frame.height / 2 - 2,
                             width: more.frame.width, height: more.frame.height)
         content.addSubview(more)
-        right = more.frame.minX - 18
+        right = more.frame.minX - (18 * barScale).rounded()
 
         for (i, link) in config.links.enumerated().reversed() {
             guard let title = nonEmpty(link.title), let url = nonEmpty(link.url) else { continue }
@@ -789,17 +847,21 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             button.toolTip = url
             button.frame.origin = NSPoint(x: right - button.frame.width, y: mid - button.frame.height / 2)
             content.addSubview(button)
-            right = button.frame.minX - (i > 0 ? 16 : 0)
+            right = button.frame.minX - (i > 0 ? (16 * barScale).rounded() : 0)
         }
 
-        status.font = .systemFont(ofSize: 14, weight: .semibold)
+        status.font = .systemFont(ofSize: (14 * barScale).rounded(), weight: .semibold)
         status.textColor = cream
-        status.frame = NSRect(x: margin, y: mid - 20, width: right - margin - 20, height: 20)
+        status.frame = NSRect(x: margin, y: mid - (20 * barScale).rounded(),
+                              width: right - margin - (20 * barScale).rounded(),
+                              height: (20 * barScale).rounded())
         content.addSubview(status)
-        detail.font = .systemFont(ofSize: 11)
+        detail.font = .systemFont(ofSize: (11 * barScale).rounded())
         detail.textColor = muted
         detail.lineBreakMode = .byTruncatingHead
-        detail.frame = NSRect(x: margin, y: mid + 2, width: right - margin - 20, height: 16)
+        detail.frame = NSRect(x: margin, y: mid + (2 * barScale).rounded(),
+                              width: right - margin - (20 * barScale).rounded(),
+                              height: (16 * barScale).rounded())
         content.addSubview(detail)
     }
 
@@ -808,28 +870,29 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func set(_ new: ServerState, detail text: String = "") {
         state = new
         detail.stringValue = text
-        let mid = windowSize.height - barHeight / 2
-        status.frame.origin.y = text.isEmpty ? mid - 10 : mid - 20
+        let mid = winSize.height - barHeight / 2
+        let lineH = (20 * barScale).rounded()
+        status.frame.origin.y = text.isEmpty ? mid - lineH / 2 : mid - lineH
         switch new {
         case .starting:
             status.stringValue = "正在启动服务器…"
-            play.title = wantsPlay ? "正在进入…" : "开始游戏"
+            play.title = wantsPlay ? "正在进入…" : "开始"
             play.isEnabled = !wantsPlay
         case .ready:
             status.stringValue = "服务器已就绪"
-            play.title = "开始游戏"
+            play.title = "开始"
             play.isEnabled = true
             if wantsPlay { startClient() }
         case .playing:
-            status.stringValue = "游戏运行中"
-            play.title = "游戏中…"
+            status.stringValue = "运行中"
+            play.title = "运行中…"
             play.isEnabled = false
         case .stopping:
             status.stringValue = "正在关闭服务器…"
             play.isEnabled = false
         case .stopped:
             status.stringValue = "服务器已关闭"
-            play.title = "开始游戏"
+            play.title = "开始"
             play.isEnabled = true
         case .failed(let code):
             status.stringValue = "服务器启动失败（退出码 \(code)）"
@@ -1100,12 +1163,16 @@ if let out = snapshotPath {
     launcher.build()
     launcher.set(.ready)
     let view = launcher.content
+    let winSize = launcher.winSize
     let scale: CGFloat = 2
-    guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(windowSize.width * scale),
-                                     pixelsHigh: Int(windowSize.height * scale), bitsPerSample: 8,
-                                     samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                                     colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { exit(1) }
-    rep.size = windowSize
+    guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil,
+                                     pixelsWide: Int(winSize.width * scale),
+                                     pixelsHigh: Int(winSize.height * scale),
+                                     bitsPerSample: 8, samplesPerPixel: 4,
+                                     hasAlpha: true, isPlanar: false,
+                                     colorSpaceName: .deviceRGB, bytesPerRow: 0,
+                                     bitsPerPixel: 0) else { exit(1) }
+    rep.size = winSize
     view.cacheDisplay(in: view.bounds, to: rep)
     guard let png = rep.representation(using: .png, properties: [:]) else { exit(1) }
     do {

@@ -59,12 +59,12 @@ tools/macos/make-app.sh                              # 生成 /Applications/Solo
 - 窗口一打开就在后台运行 `play.sh --no-client`（开服、外观补丁、登录界面补丁），底栏显示进度。点「开始游戏」时窗口**不退出**，自己跑 `start-client.sh`（把 benilla 拷进 `Contents/MacOS/Soloroth` 以保持 Dock 图标）；还没有 `login.env` 账号密码时先弹 sheet 校验并写入。游戏退出后底栏回到「服务器已就绪」。启动器窗口总是弹出；`SOLOROTH_SKIP_LAUNCHER=1` 时不弹窗，`launch` 脚本直接 `play.sh`（CLI 路径自己问账号）。关掉启动器窗口或按 ⌘Q 是退出码 1，离开 app（并停掉本机 Web 管理台）；服务器和已在跑的客户端继续。
 - ··· 菜单「设置…」是一个 sheet：改 `benilla-config/login.env`（账号 / 密码 / 可选角色）；密码留空表示不改已保存的。「打开管理界面」会跑 `start-admin.sh`：在 `127.0.0.1:8765` 起 `tools/macos/admin/server.py`（账号 / 角色 / 四个 `classic_*` 库浏览与 SQL；顶栏可切中英文与深色/浅色，Cookie 记住；列表可筛选，宽表 sticky 首列/表头）。文案在 `tools/macos/admin/i18n.py`。也可 `./do.sh admin`。仅本机回环、无鉴权，不要对局域网开放。
 - 窗口上除了 Logo、标语和底栏不放文字（设置表单是 sheet，不画在英雄图上）。内容来自 `tools/macos/launcher/launcher.json`，路径都相对仓库根目录：
-  - `heroes`：背景插画列表，每次打开窗口随机挑一张。每项的 `image` 按窗口铺满、保留右边缘（不填就画图标的剑和环）；`logo` 和 `slogan` 是这张图上 Logo 和标语的中心点 `{ "x", "y" }`，单位是窗口的点（960×600，从左上角算起）。不写 `logo` 用默认位置，不写 `slogan` 就放在 Logo 正下方。换图时按画面的空处调这两个点，让文字和画面主体错开。
+  - `heroes`：背景插画列表，每次打开窗口随机挑一张。每项的 `image` 按窗口铺满、保留右边缘（不填就画图标的剑和环）；`logo` 和 `slogan` 是这张图上 Logo 和标语的中心点 `{ "x", "y" }`，**相对比例，0–1，从左上角算起**（`x: 0.5` 是水平居中，`y: 0.5` 是垂直居中）。换图时按画面的空处调这两个比例，让文字和画面主体错开。
   - `logo`：`image` 是 Logo 图片，`width` 是显示宽度（高度按比例）。默认的 `logo.png` 由 `swift tools/macos/launcher/render-logo.swift tools/macos/launcher/logo.png` 画出来：Hoefler Text Black 的 SOLOROTH，第一个 O 换成图标的环和剑，透明底、3 倍分辨率，四周留了阴影的边。改了脚本要重新运行它再提交 PNG。
   - `slogan`：`text` 是标语（空就不显示），`size` 是字号，`rule` 是两侧渐隐金线的长度（0 不画）。
   - `links`（底栏链接）、`promo`（左下角推广位，`title` 和 `text` 都为空时不显示；`url` 是点击后打开的网址，`image` 是图片路径）。
 
-  `benilla-config/launcher.json` 里写的顶层键会整个替换掉仓库里的同名键。临时跳过窗口一次：`open --env SOLOROTH_SKIP_LAUNCHER=1 -a Soloroth`。
+  `benilla-config/launcher.json` 里写的顶层键会整个替换掉仓库里的同名键。窗口默认 960×600；在 `benilla-config/launcher.json` 里加 `"window": {"width": W, "height": H}` 可改成任意尺寸（如 `320×240`），所有内容等比缩放。临时跳过窗口一次：`open --env SOLOROTH_SKIP_LAUNCHER=1 -a Soloroth`。
 - 出一张截图，不开窗口：
 
   ```sh
@@ -74,7 +74,12 @@ tools/macos/make-app.sh                              # 生成 /Applications/Solo
   /tmp/Launcher --root "$PWD" --hero 1 --snapshot /tmp/launcher-hero1.png     # 指定 heroes 里的第 2 张
   ```
 
-  截图不随机，不加 `--hero` 时取第一张。README 顶部的 `.github/images/launcher.jpg` 就是这样生成的。
+  截图不随机，不加 `--hero` 时取第一张。README 顶部的 `.github/images/launcher.jpg` 就是这样生成的。测试小尺寸：
+
+  ```sh
+  printf '{"window":{"width":320,"height":240}}' > /tmp/tiny.json
+  /tmp/Launcher --root "$PWD" --config /tmp/tiny.json --snapshot /tmp/launcher-320x240.png
+  ```
 
 ## 自动登录与登录界面
 
