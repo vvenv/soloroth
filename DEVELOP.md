@@ -138,7 +138,7 @@ tools/macos/apply-visual.sh --status
 | `tools/macos/admin/` | 本机 Web 管理台（`server.py`，`127.0.0.1:8765`） |
 | `tools/achievements/` | 成就定义的生成脚本 |
 | `tools/tele/` | 传送目录 `tele.bin` 烘焙（`bake-tele-bin.py`） |
-| `tools/items/` | 物品搜索目录：`lua_to_bin.py`（SIT1）+ `bake-item-icons.py`（SIT2 图标） |
+| `tools/items/` | 物品搜索目录：`lua_to_bin.py`（SIT1）+ `bake-item-icons.py`（SIT3 图标与筛选字段） |
 | `tools/enchant-scrolls/` | 永久附魔改为制造卷轴：生成 world 迁移与 `Data/patch-T.MPQ`（Spell.dbc） |
 | `tools/lib/` | `do.sh` 用的交互菜单和日志库 |
 | `do.sh` | 根目录交互入口（主菜单日常项 +「更多」；子命令直达） |
@@ -151,7 +151,7 @@ tools/macos/apply-visual.sh --status
 
 传送搜索目录 `client/crates/soloroth-ui/data/tele.bin` 由 `tools/tele/bake-tele-bin.py` 从 `game_tele` + `locales_area` 烘焙；主城分区等 AreaTable 没有的名字在脚本的 `TELE_ZH_OVERRIDES` 里补。改完需重编客户端才进游戏。
 
-物品搜索目录 `client/crates/soloroth-ui/data/items.bin`：名字/拼音来自旧 Items 插件数据（`tools/items/lua_to_bin.py` → SIT1），图标由 `tools/items/bake-item-icons.py` 从 `item_template.display_id` × `ItemDisplayInfo.dbc` 写进 SIT2。改完需重编客户端。
+物品搜索目录 `client/crates/soloroth-ui/data/items.bin`：名字/拼音来自旧 Items 插件数据（`tools/items/lua_to_bin.py` → SIT1），`tools/items/bake-item-icons.py` 从 `item_template.display_id` × `ItemDisplayInfo.dbc` 写入图标，并从最新 patch 的 `item_template` 写入 `class / subclass / inventory_type` 筛选字段，生成 SIT3。改完需重编客户端。
 
 宠物 / 坐骑：服务端 `Player::CompanionUnlockSpell` / `AbsorbCompanionToken` 在 `StoreItem` 时把 on-use 含 `SUMMON_CRITTER` 或 `SPELL_AURA_MOUNTED` 的道具学会法术并销毁（登录加载同一路径，等于扫包迁移）。
 
