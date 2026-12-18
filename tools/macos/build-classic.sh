@@ -33,6 +33,17 @@ build_server() {
     local build="$root/release/build/macos/classic-build"
     local prefix="$root/release/build/macos/server-classic"
     mkdir -p "$(dirname "$build")"
+    # CMake can retain PCH files across an Xcode clang branch update. Such
+    # files fail with "built from a different branch"; discard that cache.
+    if [ -f "$build/CMakeCache.txt" ]; then
+        local cached current
+        cached=$(sed -n 's/^CMAKE_CXX_COMPILER:FILEPATH=//p' "$build/CMakeCache.txt" | head -1)
+        current=$(xcrun --find clang++)
+        if [ -n "$cached" ] && [ "$cached" != "$current" ]; then
+            echo "== server: compiler changed ($cached → $current); clearing CMake build cache"
+            rm -rf "$build"
+        fi
+    fi
     echo "== server: configure"
     cmake -S "$root/server/core" -B "$build" \
         -DCMAKE_BUILD_TYPE=Release \
